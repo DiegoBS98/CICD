@@ -1,0 +1,33 @@
+# Job 1: ancla de stage, inmune a skips, corre siempre
+# Su único propósito es "existir y terminar" para que Job 2 pueda depender de él
+pipeline_barrier:
+  stage: deploy          # ← mismo stage que deploy, o el último stage con trabajo real
+  when: always
+  needs: []              # sí, needs vacío, pero su propósito es solo ser ancla de stage
+  script:
+    - echo "barrier"
+
+# Job 2: espera a todos los terminales + al barrier
+pipeline_complete:
+  stage: pre_cleanup
+  when: always
+  needs:
+    - job: pipeline_barrier          # ← NUNCA puede ser skipped, siempre existe
+    - job: ts_outputs_generation
+      optional: true
+    - job: tracking
+      optional: true
+    - job: ts_relevance_2D
+      optional: true
+    - job: ts_final_class_selection
+      optional: true
+    - job: video_generator
+      optional: true
+  script:
+    - echo "all branches settled"
+
+cleanup:
+  stage: cleanup
+  when: always
+  needs:
+    - job: pipeline_complete
