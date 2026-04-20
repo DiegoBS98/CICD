@@ -1,18 +1,35 @@
-# Job 1: ancla de stage, inmune a skips, corre siempre
-# Su único propósito es "existir y terminar" para que Job 2 pueda depender de él
-pipeline_barrier:
-  stage: deploy          # ← mismo stage que deploy, o el último stage con trabajo real
-  when: always
-  needs: []              # sí, needs vacío, pero su propósito es solo ser ancla de stage
-  script:
-    - echo "barrier"
+# En la lista de stages:
+stages:
+  - extractor
+  - localization_filter
+  - dynamic_object_networks
+  - nms
+  - tracking
+  - traffic_signs
+  - outputs
+  - video_generator
+  - deploy
+  - pre_cleanup    # ← nuevo
+  - cleanup
 
-# Job 2: espera a todos los terminales + al barrier
+# ─────────────────────────────────────────
+# Job 1: ancla de stage, inmune a skips
+# ─────────────────────────────────────────
+pipeline_barrier:
+  stage: deploy
+  when: always
+  needs: []
+  script:
+    - echo "✅ Pipeline barrier reached"
+
+# ─────────────────────────────────────────
+# Job 2: espera a todas las ramas terminales
+# ─────────────────────────────────────────
 pipeline_complete:
   stage: pre_cleanup
   when: always
   needs:
-    - job: pipeline_barrier          # ← NUNCA puede ser skipped, siempre existe
+    - job: pipeline_barrier             # ancla obligatoria, nunca skipped
     - job: ts_outputs_generation
       optional: true
     - job: tracking
@@ -24,10 +41,40 @@ pipeline_complete:
     - job: video_generator
       optional: true
   script:
-    - echo "all branches settled"
+    - echo "✅ All branches settled, proceeding to cleanup"
 
+# ─────────────────────────────────────────
+# Job 3: cleanup con toda su lógica actual
+# ─────────────────────────────────────────
 cleanup:
   stage: cleanup
-  when: always
   needs:
     - job: pipeline_complete
+  when: always
+  script:
+    - echo "Evaluando si se debe limpiar el espacio para $SEQUENCE_PATH..."
+    - |
+      if [ "$SAVE_SPACE" == "true" ]; then
+          echo "🧹 Iniciando limpieza de archivos temporales..."
+          CAM_PATH="$SEQUENCE_PATH/$CAMERA"
+          if [ -d "$CAM_PATH" ]; then rm -rf "$CAM_PATH"; echo "Deleted $CAM_PATH"; fi
+          
+          REL_PATH="$SEQUENCE_PATH/detections/relevancy_3D_TS/$CAMERA"
+          if [ -d "$REL_PATH" ]; then rm -rf "$REL_PATH"; echo "Deleted $REL_PATH"; fi
+          
+          DCN_PATH="$SEQUENCE_PATH/detections_2D/DCNv4/bw_tracking/$CAMERA"
+          if [ -d "$DCN_PATH" ]; then rm -rf "$DCN_PATH"; echo "Deleted $DCN_PATH"; fi
+          
+          MOT_PATH="$SEQUENCE_PATH/motion_data"
+          if [ -d "$MOT_PATH" ]; then rm -rf "$MOT_PATH"; echo "Deleted $MOT_PATH"; fi
+          
+          FLOC_PATH="$SEQUENCE_PATH/filtered_loc"
+          if [ -d "$FLOC_PATH" ]; then rm -rf "$FLOC_PATH"; echo "Deleted $FLOC_PATH"; fi
+          
+          FGPS_PATH="$SEQUENCE_PATH/filtered_gps"
+          if [ -d "$FGPS_PATH" ]; then rm -rf "$FGPS_PATH"; echo "Deleted $FGPS_PATH"; fi
+          
+          echo "✅ Limpieza completada."
+      else
+          echo "⏭️ SAVE_SPACE no es 'true'. Se conservan los archivos."
+      fi
